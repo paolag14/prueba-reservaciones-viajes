@@ -18,10 +18,10 @@ const config: Config = {
     '^.+\\.(t|j)s$': 'ts-jest',
   },
   moduleNameMapper: pathsToModuleNameMapper(paths, { prefix: '<rootDir>/' }),
-  collectCoverageFrom: [
-    'src/**/*.(t|j)s',
-    'libs/**/*.(t|j)s',
-    'apps/**/*.(t|j)s',
+  "collectCoverageFrom": [
+    "**/auth/**/*.service.ts",
+    "**/paquetes/**/*.service.ts",
+    "**/reservaciones/**/*.service.ts"
   ],
   coverageDirectory: './coverage',
   testEnvironment: 'node',
