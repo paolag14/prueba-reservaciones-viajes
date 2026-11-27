@@ -1,0 +1,86 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Rol {
+  ADMIN
+  AGENTE
+  CLIENTE
+}
+
+enum EstadoPago {
+  PENDIENTE
+  PAGADA
+  CANCELADA
+}
+
+model Usuario {
+  id                   String        @id @default(uuid()) @db.Uuid
+  email                String        @unique @db.VarChar(150)
+  passwordHash         String        @map("password_hash") @db.VarChar(255)
+  nombre               String        @db.VarChar(120)
+  rol                  Rol           @default(CLIENTE)
+  createdAt            DateTime      @default(now()) @map("created_at")
+
+  reservacionesCliente Reservacion[] @relation("ClienteReservaciones")
+  reservacionesCreadas Reservacion[] @relation("CreadorReservaciones")
+
+  @@map("usuarios")
+}
+
+model Paquete {
+  id             String        @id @default(uuid()) @db.Uuid
+  destino        String        @db.VarChar(150)
+  descripcion    String        @db.Text
+  fechaInicio    DateTime      @map("fecha_inicio") @db.Date
+  fechaFin       DateTime      @map("fecha_fin") @db.Date
+  precio         Decimal       @db.Decimal(10, 2)
+  cupoTotal      Int           @map("cupo_total")
+  cupoDisponible Int           @map("cupo_disponible")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  reservaciones  Reservacion[]
+
+  @@index([destino, fechaInicio, precio])
+  @@map("paquetes")
+}
+
+model Reservacion {
+  id           String                  @id @default(uuid()) @db.Uuid
+  clienteId    String                  @map("cliente_id") @db.Uuid
+  paqueteId    String                  @map("paquete_id") @db.Uuid
+  creadoPorId  String                  @map("creado_por_id") @db.Uuid
+  numPersonas  Int                     @map("num_personas")
+  precioTotal  Decimal                 @map("precio_total") @db.Decimal(10, 2)
+  estadoPago   EstadoPago              @default(PENDIENTE) @map("estado_pago")
+  createdAt    DateTime                @default(now()) @map("created_at")
+  updatedAt    DateTime                @updatedAt @map("updated_at")
+
+  cliente      Usuario                 @relation("ClienteReservaciones", fields: [clienteId], references: [id])
+  creadoPor    Usuario                 @relation("CreadorReservaciones", fields: [creadoPorId], references: [id])
+  paquete      Paquete                 @relation(fields: [paqueteId], references: [id])
+  notificacion NotificacionProcesada?
+
+  @@index([clienteId])
+  @@index([paqueteId])
+  @@map("reservaciones")
+}
+
+model NotificacionProcesada {
+  id            String      @id @default(uuid()) @db.Uuid
+  eventId       String      @unique @map("event_id") @db.VarChar(100)
+  reservacionId String      @unique @map("reservacion_id") @db.Uuid
+  canal         String      @default("EMAIL_SIMULADO") @db.VarChar(50)
+  payload       String      @db.Text
+  procesadoAt   DateTime    @default(now()) @map("procesado_at")
+
+  reservacion   Reservacion @relation(fields: [reservacionId], references: [id])
+
+  @@map("notificaciones_procesadas")
+}
