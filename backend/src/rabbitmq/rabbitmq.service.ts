@@ -52,7 +52,10 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  isHealthy(): boolean {
+  async isHealthy(): Promise<boolean> {
+    if (!this.connection || !this.channel) {
+      await this.connect();
+    }
     return this.connection !== null && this.channel !== null;
   }
 

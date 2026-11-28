@@ -18,7 +18,7 @@ export class HealthController {
   async check() {
     let dbOk = false;
     let redisOk = false;
-    const rabbitOk = this.rabbitmq.isHealthy();
+    const rabbitOk = await this.rabbitmq.isHealthy();
 
     try {
       await this.prisma.$queryRaw`SELECT 1`;

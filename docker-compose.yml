@@ -2,6 +2,7 @@ services:
   postgres:
     image: postgres:15-alpine
     container_name: viajes_postgres
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-viajes_user}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-viajes_pass_dev}
@@ -14,26 +15,29 @@ services:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-viajes_user} -d ${POSTGRES_DB:-viajes_lili}"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
     networks:
       - viajes_net
 
   redis:
     image: redis:7-alpine
     container_name: viajes_redis
+    restart: unless-stopped
     ports:
       - "6379:6379"
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli ping | grep PONG"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
+      start_period: 5s
     networks:
       - viajes_net
 
   rabbitmq:
     image: rabbitmq:3-management-alpine
     container_name: viajes_rabbitmq
+    restart: unless-stopped
     ports:
       - "5672:5672"
       - "15672:15672"
@@ -41,7 +45,96 @@ services:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s
       timeout: 5s
+      retries: 10
+    networks:
+      - viajes_net
+
+  # Ejecuta migraciones deterministas y seed automáticamente al arrancar
+  db-init:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: viajes_db_init
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-viajes_user}:${POSTGRES_PASSWORD:-viajes_pass_dev}@postgres:5432/${POSTGRES_DB:-viajes_lili}?schema=public
+    command: ["sh", "-c", "npx prisma migrate deploy && npx prisma db seed"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - viajes_net
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: viajes_api
+    restart: unless-stopped
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: 3000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-viajes_user}:${POSTGRES_PASSWORD:-viajes_pass_dev}@postgres:5432/${POSTGRES_DB:-viajes_lili}?schema=public
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+      RABBITMQ_QUEUE: ${RABBITMQ_QUEUE:-notificaciones_reservas}
+      JWT_SECRET: ${JWT_SECRET:-cambia_este_secreto_local_super_seguro_2026}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-1h}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
       retries: 5
+    networks:
+      - viajes_net
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: viajes_worker
+    restart: unless-stopped
+    command: ["node", "dist/worker"]
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-viajes_user}:${POSTGRES_PASSWORD:-viajes_pass_dev}@postgres:5432/${POSTGRES_DB:-viajes_lili}?schema=public
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+      RABBITMQ_QUEUE: ${RABBITMQ_QUEUE:-notificaciones_reservas}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+    networks:
+      - viajes_net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:3000}
+    container_name: viajes_frontend
+    restart: unless-stopped
+    ports:
+      - "5173:8080"
+    depends_on:
+      api:
+        condition: service_healthy
     networks:
       - viajes_net
 

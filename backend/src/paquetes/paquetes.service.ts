@@ -124,11 +124,13 @@ export class PaquetesService {
 
   async remove(id: string) {
     await this.findOne(id);
-    const reservasActivas = await this.prisma.reservacion.count({
-      where: { paqueteId: id, estadoPago: { not: 'CANCELADA' } },
+    const totalReservas = await this.prisma.reservacion.count({
+      where: { paqueteId: id },
     });
-    if (reservasActivas > 0) {
-      throw new BadRequestException('No se puede eliminar un paquete con reservaciones activas');
+    if (totalReservas > 0) {
+      throw new BadRequestException(
+        'No se puede eliminar un paquete que ya tiene reservaciones registradas en su historial',
+      );
     }
 
     await this.prisma.paquete.delete({ where: { id } });
