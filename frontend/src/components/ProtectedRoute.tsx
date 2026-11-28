@@ -1,4 +1,5 @@
-import { Navigate, Outlet } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
 import type { Rol } from '../types';
 
@@ -7,9 +8,20 @@ interface Props {
 }
 
 export function ProtectedRoute({ allowedRoles }: Props) {
-  const { token, user } = useAuthStore();
+  const { token, user, logout } = useAuthStore();
+  const location = useLocation();
 
-  if (!token || !user) {
+  // Verifica en cada navegación si el token fue borrado manualmente de localStorage
+  const rawStorage = localStorage.getItem('viajes-lili-auth');
+  const hasStoredToken = rawStorage ? Boolean(JSON.parse(rawStorage)?.state?.token) : false;
+
+  useEffect(() => {
+    if (token && !hasStoredToken) {
+      logout('Tu sesión ya no es válida. Inicia sesión nuevamente.');
+    }
+  }, [location.pathname, token, hasStoredToken, logout]);
+
+  if (!token || !user || !hasStoredToken) {
     return <Navigate to="/login" replace />;
   }
 

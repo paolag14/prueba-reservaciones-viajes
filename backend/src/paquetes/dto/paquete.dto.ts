@@ -66,7 +66,7 @@ export class FilterPaquetesDto {
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
-  @Min(0)
+  @Min(0, { message: 'Precio inválido' })
   precioMax?: number;
 
   @ApiPropertyOptional({ example: 1, default: 1 })

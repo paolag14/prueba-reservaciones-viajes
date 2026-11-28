@@ -168,10 +168,15 @@ export function PaquetesPage() {
       )}
 
       {/* Barra de filtros */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm mb-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+    <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm mb-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+      <div>
+        <label htmlFor="filtro-destino" className="block text-xs font-medium text-slate-600 mb-1">
+          Destino
+        </label>
         <div className="relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
           <input
+            id="filtro-destino"
             type="text"
             placeholder="Buscar destino..."
             value={filters.destino}
@@ -179,34 +184,56 @@ export function PaquetesPage() {
             className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-sm"
           />
         </div>
+      </div>
+
+      <div>
+        <label htmlFor="filtro-desde" className="block text-xs font-medium text-slate-600 mb-1">
+          Fecha inicio (desde)
+        </label>
         <input
+          id="filtro-desde"
           type="date"
-          aria-label="Fecha desde"
           value={filters.fechaDesde}
           onChange={(e) => setFilters({ fechaDesde: e.target.value })}
-          className="px-3 py-2 border border-slate-300 rounded-lg text-sm"
+          className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
         />
+      </div>
+
+      <div>
+        <label htmlFor="filtro-hasta" className="block text-xs font-medium text-slate-600 mb-1">
+          Fecha fin (hasta)
+        </label>
         <input
+          id="filtro-hasta"
           type="date"
-          aria-label="Fecha hasta"
           value={filters.fechaHasta}
           onChange={(e) => setFilters({ fechaHasta: e.target.value })}
-          className="px-3 py-2 border border-slate-300 rounded-lg text-sm"
+          className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
         />
+      </div>
+
+      <div>
+        <label htmlFor="filtro-precio" className="block text-xs font-medium text-slate-600 mb-1">
+          Precio máximo (MXN)
+        </label>
         <input
+          id="filtro-precio"
           type="number"
+          min="0"
           placeholder="Precio máximo"
           value={filters.precioMax}
           onChange={(e) => setFilters({ precioMax: e.target.value })}
           className="px-3 py-2 border border-slate-300 rounded-lg text-sm"
         />
-        <button
-          onClick={resetFilters}
-          className="bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-lg px-3 py-2 cursor-pointer"
-        >
-          Limpiar filtros
-        </button>
       </div>
+
+      <button
+        onClick={resetFilters}
+        className="bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-lg px-3 py-2 cursor-pointer h-[38px]"
+      >
+        Limpiar filtros
+      </button>
+    </div>
 
       {/* Estados: Carga, Error, Vacío y Listado */}
       {loadingPaquetes ? (
