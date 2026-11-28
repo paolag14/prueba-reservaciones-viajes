@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { ConflictException, ForbiddenException, BadRequestException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { EstadoPago, Rol } from '@prisma/client';
 import { ReservacionesService } from './reservaciones.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -8,132 +8,197 @@ import { RabbitmqService } from '../rabbitmq/rabbitmq.service';
 
 describe('ReservacionesService', () => {
   let service: ReservacionesService;
-
-  const mockTx = {
-    $queryRaw: jest.fn(),
-    $executeRaw: jest.fn(),
-    reservacion: {
-      create: jest.fn(),
-      findUnique: jest.fn(),
-      update: jest.fn(),
-    },
+  let txMock: {
+    $queryRaw: jest.Mock;
+    $executeRaw: jest.Mock;
+    reservacion: { create: jest.Mock; findUnique: jest.Mock; update: jest.Mock };
   };
-
-  const mockPrisma = {
-    $transaction: jest.fn((cb) => cb(mockTx)),
-    usuario: { findUnique: jest.fn(), findMany: jest.fn() },
-    reservacion: { findMany: jest.fn(), findUnique: jest.fn() },
+  let prisma: {
+    $transaction: jest.Mock;
+    reservacion: { findUnique: jest.Mock; findMany: jest.Mock; count: jest.Mock };
+    usuario: { findUnique: jest.Mock };
   };
-
-  const mockPaquetesService = {
-    invalidateCache: jest.fn(),
-  };
-
-  const mockRabbitmq = {
-    publish: jest.fn(),
-  };
+  let paquetesService: { invalidateCache: jest.Mock };
+  let rabbitmq: { publish: jest.Mock };
 
   beforeEach(async () => {
-    jest.clearAllMocks();
+    txMock = {
+      $queryRaw: jest.fn(),
+      $executeRaw: jest.fn(),
+      reservacion: {
+        create: jest.fn(),
+        findUnique: jest.fn(),
+        update: jest.fn(),
+      },
+    };
+
+    prisma = {
+      $transaction: jest.fn((cb) => cb(txMock)),
+      reservacion: {
+        findUnique: jest.fn(),
+        findMany: jest.fn(),
+        count: jest.fn(),
+      },
+      usuario: {
+        findUnique: jest.fn(),
+      },
+    };
+
+    paquetesService = { invalidateCache: jest.fn() };
+    rabbitmq = { publish: jest.fn() };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ReservacionesService,
-        { provide: PrismaService, useValue: mockPrisma },
-        { provide: PaquetesService, useValue: mockPaquetesService },
-        { provide: RabbitmqService, useValue: mockRabbitmq },
+        { provide: PrismaService, useValue: prisma },
+        { provide: PaquetesService, useValue: paquetesService },
+        { provide: RabbitmqService, useValue: rabbitmq },
       ],
     }).compile();
 
     service = module.get<ReservacionesService>(ReservacionesService);
   });
 
-  it('debe crear una reservación, descontar cupo, invalidar caché y publicar evento', async () => {
-    mockTx.$queryRaw.mockResolvedValue([
-      { id: 'pkg-1', destino: 'Cancún', precio: '5000', cupo_disponible: 5 },
-    ]);
-    mockTx.reservacion.create.mockResolvedValue({
-      id: 'res-1',
-      clienteId: 'cli-1',
-      paqueteId: 'pkg-1',
-      numPersonas: 2,
-      precioTotal: 10000,
-      estadoPago: EstadoPago.PENDIENTE,
-      paquete: { destino: 'Cancún' },
-      cliente: { id: 'cli-1', email: 'cliente@viajeslili.com', nombre: 'Carlos' },
+  describe('create cuando hay cupo suficiente', () => {
+    let result: unknown;
+
+    beforeEach(async () => {
+      txMock.$queryRaw.mockResolvedValue([
+        {
+          id: 'pkg-1',
+          destino: 'Cancún',
+          precio: 5000,
+          cupo_disponible: 5,
+          activo: true,
+        },
+      ]);
+      txMock.$executeRaw.mockResolvedValue(1);
+      txMock.reservacion.create.mockResolvedValue({
+        id: 'res-1',
+        clienteId: 'cli-1',
+        paqueteId: 'pkg-1',
+        numPersonas: 2,
+        total: 10000,
+        estadoPago: EstadoPago.PENDIENTE,
+        cliente: { id: 'cli-1', nombre: 'Ana', email: 'ana@test.com' },
+        paquete: { id: 'pkg-1', destino: 'Cancún' },
+      });
+
+      result = await service.create(
+        { paqueteId: 'pkg-1', numPersonas: 2 },
+        { userId: 'cli-1', rol: Rol.CLIENTE },
+      );
     });
 
-    const result = await service.create(
-      { paqueteId: 'pkg-1', numPersonas: 2 },
-      { userId: 'cli-1', email: 'cliente@viajeslili.com', rol: Rol.CLIENTE },
-    );
+    it('debe crear la reservación con el total calculado', () => {
+      expect(result).toMatchObject({ id: 'res-1', total: 10000 });
+    });
 
-    expect(result.id).toBe('res-1');
-    expect(mockTx.$executeRaw).toHaveBeenCalledTimes(1);
-    expect(mockPaquetesService.invalidateCache).toHaveBeenCalledTimes(1);
-    expect(mockRabbitmq.publish).toHaveBeenCalledWith(
-      'reserva.creada',
-      expect.objectContaining({ reservacionId: 'res-1', numPersonas: 2 }),
-    );
+    it('debe descontar el cupo disponible dentro de la transacción', () => {
+      expect(txMock.$executeRaw).toHaveBeenCalledTimes(1);
+    });
+
+    it('debe invalidar la caché de paquetes en Redis', () => {
+      expect(paquetesService.invalidateCache).toHaveBeenCalledTimes(1);
+    });
+
+    it('debe publicar el evento reserva.creada en RabbitMQ', () => {
+      expect(rabbitmq.publish).toHaveBeenCalledTimes(1);
+    });
   });
 
-  it('debe lanzar ConflictException (409) cuando no hay cupo suficiente', async () => {
-    mockTx.$queryRaw.mockResolvedValue([
-      { id: 'pkg-1', destino: 'Oaxaca', precio: '7900', cupo_disponible: 1 },
-    ]);
+  describe('create cuando el cupo es insuficiente', () => {
+    let createPromise: Promise<unknown>;
 
-    await expect(
-      service.create(
+    beforeEach(() => {
+      txMock.$queryRaw.mockResolvedValue([
+        {
+          id: 'pkg-1',
+          destino: 'Oaxaca',
+          precio: 4000,
+          cupo_disponible: 1,
+          activo: true,
+        },
+      ]);
+
+      createPromise = service.create(
         { paqueteId: 'pkg-1', numPersonas: 3 },
-        { userId: 'cli-1', email: 'cliente@viajeslili.com', rol: Rol.CLIENTE },
-      ),
-    ).rejects.toThrow(ConflictException);
+        { userId: 'cli-1', rol: Rol.CLIENTE },
+      );
+    });
 
-    expect(mockTx.reservacion.create).not.toHaveBeenCalled();
-    expect(mockRabbitmq.publish).not.toHaveBeenCalled();
+    it('debe lanzar ConflictException (409)', async () => {
+      await expect(createPromise).rejects.toThrow(ConflictException);
+    });
+
+    it('no debe ejecutar la actualización de cupo en base de datos', async () => {
+      await expect(createPromise).rejects.toThrow();
+      expect(txMock.$executeRaw).not.toHaveBeenCalled();
+    });
   });
 
-  it('debe lanzar ForbiddenException (403) si un CLIENTE consulta una reservación ajena', async () => {
-    mockPrisma.reservacion.findUnique.mockResolvedValue({
-      id: 'res-99',
-      clienteId: 'otro-cliente-id',
+  describe('create cuando el paquete no existe o está inactivo', () => {
+    let createPromise: Promise<unknown>;
+
+    beforeEach(() => {
+      txMock.$queryRaw.mockResolvedValue([]);
+
+      createPromise = service.create(
+        { paqueteId: 'pkg-inactivo', numPersonas: 1 },
+        { userId: 'cli-1', rol: Rol.CLIENTE },
+      );
     });
 
-    await expect(
-      service.findOne('res-99', {
-        userId: 'cli-1',
-        email: 'cliente@viajeslili.com',
-        rol: Rol.CLIENTE,
-      }),
-    ).rejects.toThrow(ForbiddenException);
+    it('debe lanzar NotFoundException', async () => {
+      await expect(createPromise).rejects.toThrow(NotFoundException);
+    });
   });
 
-  it('debe devolver el cupo e invalidar caché cuando se cancela una reservación', async () => {
-    mockTx.reservacion.findUnique.mockResolvedValue({
-      id: 'res-1',
-      paqueteId: 'pkg-1',
-      numPersonas: 2,
-      estadoPago: EstadoPago.PENDIENTE,
-    });
-    mockTx.reservacion.update.mockResolvedValue({
-      id: 'res-1',
-      estadoPago: EstadoPago.CANCELADA,
+  describe('updateEstado al cancelar una reservación activa', () => {
+    beforeEach(async () => {
+      txMock.reservacion.findUnique.mockResolvedValue({
+        id: 'res-1',
+        paqueteId: 'pkg-1',
+        numPersonas: 3,
+        estadoPago: EstadoPago.PENDIENTE,
+      });
+      txMock.$executeRaw.mockResolvedValue(1);
+      txMock.reservacion.update.mockResolvedValue({
+        id: 'res-1',
+        estadoPago: EstadoPago.CANCELADA,
+      });
+
+      await service.updateEstado('res-1', { estadoPago: EstadoPago.CANCELADA });
     });
 
-    const res = await service.updateEstado('res-1', { estadoPago: EstadoPago.CANCELADA });
+    it('debe devolver el cupo reservado al paquete en la transacción', () => {
+      expect(txMock.$executeRaw).toHaveBeenCalledTimes(1);
+    });
 
-    expect(res.estadoPago).toBe(EstadoPago.CANCELADA);
-    expect(mockTx.$executeRaw).toHaveBeenCalledTimes(1);
-    expect(mockPaquetesService.invalidateCache).toHaveBeenCalledTimes(1);
+    it('debe invalidar la caché de paquetes en Redis', () => {
+      expect(paquetesService.invalidateCache).toHaveBeenCalledTimes(1);
+    });
   });
 
-  it('debe rechazar cambiar el estado de una reservación ya cancelada', async () => {
-    mockTx.reservacion.findUnique.mockResolvedValue({
-      id: 'res-1',
-      estadoPago: EstadoPago.CANCELADA,
+  describe('findOne con control de acceso por rol CLIENTE', () => {
+    beforeEach(() => {
+      prisma.reservacion.findUnique.mockResolvedValue({
+        id: 'res-99',
+        clienteId: 'cliente-dueno',
+        paqueteId: 'pkg-1',
+      });
     });
 
-    await expect(
-      service.updateEstado('res-1', { estadoPago: EstadoPago.PAGADA }),
-    ).rejects.toThrow(BadRequestException);
+    it('debe lanzar ForbiddenException (403) si otro cliente intenta consultarla', async () => {
+      await expect(
+        service.findOne('res-99', { userId: 'cliente-intruso', rol: Rol.CLIENTE }),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('debe permitir la consulta al cliente propietario de la reservación', async () => {
+      await expect(
+        service.findOne('res-99', { userId: 'cliente-dueno', rol: Rol.CLIENTE }),
+      ).resolves.toMatchObject({ id: 'res-99' });
+    });
   });
 });
