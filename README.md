@@ -2,6 +2,14 @@
 
 Aplicación FullStack para la gestión de paquetes turísticos y reservaciones con control de cupo concurrente sin sobreventa, caché en Redis, mensajería asíncrona idempotente en RabbitMQ y control de acceso basado en roles (RBAC).
 
+![Inicio de Sesión](docs\images\pagina-login.png)
+
+![Paquetes](docs\images\pagina-inicial.png)
+
+![Reservaciones](docs\images\pagina-reservaciones.png)
+
+![Nueva Reservacion](docs\images\pagina-nueva-reservacion.png)
+
 ---
 
 ## Tabla de Contenidos

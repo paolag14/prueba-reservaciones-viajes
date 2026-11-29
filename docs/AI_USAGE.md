@@ -9,7 +9,7 @@ Este documento registra de forma transparente y crítica cómo se emplearon herr
 * **Gemini (Asistente principal en navegador):**
   * **Análisis previo y planificación:** Solicité primero una revisión integral de los prerrequisitos del sistema y la generación de un plan de ejecución ordenado por fases (Diseño → Backend → Frontend → DevOps/CI → Documentación) para abordar el proyecto con método antes de escribir código.
   * **Guía técnica de infraestructura y conectividad:** Consultas sobre orquestación con Docker Compose, resolución de redes internas entre contenedores (`postgres`, `redis`, `rabbitmq`), healthchecks, configuración de Prisma y diagnóstico de errores en tiempo de ejecución.
-  * **Generación asistida de pruebas y documentación:** Creación de casos de prueba unitarios (Jest y Vitest/React Testing Library) bajo reglas estrictas de estilo (patrón AAA sin lógica dentro de `it` y una sola aserción por bloque) y redacción de archivos `README.md`, `DESPLIEGUE.md` e `INCIDENTE.md` a partir de mis ideas, estructura y revisión manual.
+  * **Generación asistida de pruebas y documentación:** Creación de casos de prueba unitarios (Jest y Vitest/React Testing Library) bajo reglas estrictas de estilo (patrón AAA sin lógica dentro de `it` y una sola aserción por bloque) y redacción de archivos `README.md`, `DESPLIEGUE.md`, `INCIDENTE.md` y `AI_USAGE.md` a partir de mis ideas, estructura y revisión manual.
 
 ---
 
@@ -20,10 +20,10 @@ Este documento registra de forma transparente y crítica cómo se emplearon herr
 * **Prompt clave:** *"Analiza todos los prerrequisitos técnicos de la prueba y genera un plan de trabajo ordenado paso a paso, desde diseño y base de datos hasta contenedores y pruebas, para construir el proyecto de manera ordenada y sin bloqueos."*
 * **Resumen de la respuesta obtenida:** Se obtuvo una hoja de ruta dividida en 6 bloques secuenciales con dependencias claras (definición de esquema y migraciones antes de servicios, contratos API antes de frontend y pruebas antes de CI), permitiendo avanzar con commits incrementales y verificables.
 
-### Fase 1: Diseño Inicial del Sistema (`docs/DISENO.md`)
-* **Contexto:** Modelado de la arquitectura general, base de datos relacional y flujo crítico de reservación concurrente antes de implementar código.
-* **Prompt clave:** *"Diseña la arquitectura del sistema de reservaciones con diagramas Mermaid (componentes, modelo ER y secuencia de creación de reserva con bloqueo pesimista, invalidación de caché y RabbitMQ) y justifica las decisiones técnicas."*
-* **Resumen de la respuesta obtenida:** Generó los 3 diagramas en Mermaid y una lista razonada de decisiones sobre NestJS, Prisma, `SELECT ... FOR UPDATE`, estrategia cache-aside en Redis e idempotencia en el consumidor AMQP.
+### Fase 1: Formalización del Diseño del Sistema (`docs/DISENO.md`)
+* **Contexto:** Una vez definidas por mi cuenta las entidades principales (`usuarios`, `paquetes`, `reservaciones`), sus campos clave, las relaciones 1:N y la estrategia de bloqueo pesimista para evitar sobreventa, utilicé la IA para estructurar el documento técnico, generar la sintaxis de los diagramas Mermaid y complementar restricciones e índices faltantes.
+* **Prompt clave:** *"A partir de estas entidades (usuarios, paquetes, reservaciones), sus campos y relaciones base, y usando bloqueo pesimista (SELECT ... FOR UPDATE) con caché en Redis y RabbitMQ, genera los diagramas Mermaid (componentes, ER y secuencia) y completa los índices, restricciones CHECK y tablas auxiliares necesarias para idempotencia."*
+* **Resumen de la respuesta obtenida:** Tradujo el modelo base a sintaxis Mermaid válida y añadió elementos técnicos complementarios como la tabla `notificaciones_procesadas` (con restricción `UNIQUE(event_id)` para garantizar idempotencia en el worker), índices de búsqueda por destino/fechas y restricciones `CHECK` en precios y cupos.
 
 ### Fase 2: Implementación del Backend, Concurrencia y Worker
 * **Contexto:** Desarrollo de los módulos core de negocio (`Paquetes` y `Reservaciones`) con control de concurrencia y mensajería asíncrona.
@@ -44,7 +44,7 @@ Este documento registra de forma transparente y crítica cómo se emplearon herr
 
 ## 3. Qué se Validó y Cómo
 
-1. **Diseño (`docs/DISENO.md`):** Revisión manual de que los 3 diagramas Mermaid coincidieran exactamente con las entidades del dominio (`usuarios`, `paquetes`, `reservaciones`, `notificaciones_procesadas`), verificación de restricciones (`CHECK` en cupos y precios) y renderizado visual en VS Code.
+1. **Diseño (`docs/DISENO.md`):** Revisión manual de que los 3 diagramas Mermaid coincidieran exactamente con las entidades del dominio (`usuarios`, `paquetes`, `reservaciones`, `notificaciones_procesadas`), verificación de restricciones (`CHECK` en cupos y precios) y renderizado visual en VS Code. Además, se verificó que los campos y relaciones fueran los adecuados.
 2. **Backend y Concurrencia:**
    * Ejecución de `npm run test:cov` con Jest verificando cobertura superior al 60% y comportamiento real de los casos borde (`409 Conflict` sin cupo, devolución de cupo al cancelar y `403 Forbidden` ante acceso cruzado entre clientes).
    * Revisión manual de la consulta SQL cruda (`$queryRaw`) para confirmar el cast explícito `::uuid` en PostgreSQL y evitar errores de tipos en tiempo de ejecución.
@@ -52,7 +52,9 @@ Este documento registra de forma transparente y crítica cómo se emplearon herr
 3. **Infraestructura y CI/CD:**
    * Ejecución completa de `docker compose up --build` verificando orden de arranque, logs de cada servicio (`docker compose logs`, `docker inspect`), estado `healthy` de todos los contenedores y ausencia de procesos como `root`.
    * Ejecución real del workflow en GitHub Actions validando lint, pruebas, build y construcción de imágenes Docker.
-
+4. **Frontend y Experiencia de Usuario (UX):**
+   * Ejecución de pruebas de componentes con Vitest y React Testing Library (`npm test`) validando formularios con React Hook Form + Zod, renderizado del catálogo paginado y alertas ante errores `409 Conflict` (cupo insuficiente).
+   * Verificación manual de flujos completos en navegador para los tres roles (`ADMIN`, `AGENTE`, `CLIENTE`), comprobando rutas protegidas, redirección inmediata al eliminar el token de `localStorage`, filtros con etiquetas claras, bloqueo de precios negativos y diseño responsivo en escritorio y móvil.
 ---
 
 ## 4. Errores Detectados en las Sugerencias de la IA y Cómo se Corrigieron
@@ -81,7 +83,7 @@ Este documento registra de forma transparente y crítica cómo se emplearon herr
 
 ## 5. Qué Partes Decidí No Delegar a la IA y Por Qué
 
-* **Decisiones de arquitectura, reglas de negocio y seguridad:** No delegué a la IA el diseño del modelo de datos, la estrategia de concurrencia (`SELECT ... FOR UPDATE`), la matriz de permisos por rol (RBAC) ni la política de integridad referencial. Estas decisiones definen la confiabilidad del sistema frente a condiciones de carrera y acceso no autorizado, por lo que fueron definidas por mí y revisadas línea por línea.
+* **Definición del dominio, arquitectura y reglas de negocio:** No delegué a la IA el modelado conceptual de las entidades principales, sus atributos y relaciones base, ni las decisiones críticas de arquitectura: la estrategia de concurrencia (`SELECT ... FOR UPDATE`), la matriz de permisos por rol (RBAC) y la política de integridad referencial. Aunque usé la IA como apoyo para diagramar en Mermaid y sugerir índices o tablas auxiliares, la estructura del dominio y las reglas que garantizan la integridad frente a condiciones de carrera y accesos no autorizados fueron definidas por mí y validadas línea por línea.
 * **Criterios de experiencia de usuario (UX) y calidad:** Tampoco delegué la definición de flujos de usuario ni la validación final de comportamiento (como etiquetas claras en filtros, bloqueo de valores negativos en precios, redirección inmediata al invalidar sesión en `localStorage` y validación de que reducir `cupoTotal` nunca quede por debajo de lugares ya reservados).
 * **Control de calidad y pruebas manuales:** Aunque delegué la generación inicial de código de pruebas unitarias y plantillas de documentación bajo mis lineamientos, toda ejecución, depuración de casos borde y verificación funcional en navegador y Swagger fue realizada directamente por mí.
 

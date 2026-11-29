@@ -41,26 +41,10 @@ Filtrar los logs JSON de la API por `statusCode: 500` y agrupar por `requestId` 
 * Revisar los logs del contenedor/servicio `worker` para verificar si está consumiendo mensajes o lanzando excepciones en bucle.
 
 ### Paso 2: Inspección en PostgreSQL (3–6 minutos)
-Ejecutar consultas de diagnóstico de solo lectura para confirmar bloqueos activos y saturación de conexiones:
-
-```sql
--- 1. Verificar sesiones bloqueadas y qué consulta las está reteniendo
-SELECT
-  blocked.pid AS blocked_pid,
-  blocked.query AS blocked_query,
-  blocking.pid AS blocking_pid,
-  blocking.query AS blocking_query,
-  now() - blocked.query_start AS wait_duration
-FROM pg_stat_activity blocked
-JOIN pg_locks blocked_locks ON blocked.pid = blocked_locks.pid AND NOT blocked_locks.granted
-JOIN pg_locks blocking_locks ON blocked_locks.locktype = blocking_locks.locktype
-  AND blocking_locks.relation = blocked_locks.relation
-  AND blocking_locks.pid != blocked_locks.pid
-JOIN pg_stat_activity blocking ON blocking.pid = blocking_locks.pid;
-
--- 2. Revisar uso del pool de conexiones por estado (active vs idle in transaction)
-SELECT state, count(*) FROM pg_stat_activity GROUP BY state;
-```
+Revisar las vistas internas de actividad y bloqueos de PostgreSQL (`pg_stat_activity` y `pg_locks`) sin alterar datos para confirmar contención o saturación:
+* **Bloqueos activos (*locks*):** Identificar si alguna sesión (como el `ALTER TABLE` de la migración reciente o una transacción larga) está reteniendo bloqueos sobre `reservaciones` o `paquetes` y cuánto tiempo llevan esperando las peticiones bloqueadas.
+* **Estado del pool de conexiones:** Verificar cuántas conexiones están activas (`active`), en espera o abiertas sin cerrar (`idle in transaction`) frente al límite configurado (`max_connections`), para confirmar si el pool está agotado.
+* **Consultas lentas:** Revisar las consultas con mayor tiempo de ejecución en curso para distinguir si la lentitud viene de contención de filas (`SELECT ... FOR UPDATE`) o de falta de índices en el nuevo campo.
 
 ### Paso 3: Inspección en RabbitMQ y Métricas de Sistema (6–10 minutos)
 * **RabbitMQ Management / CLI (`rabbitmqctl list_queues name messages consumers message_stats`):**
